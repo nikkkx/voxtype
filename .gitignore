@@ -8,3 +8,11 @@ venv/
 *.pid
 *.sock
 .DS_Store
+
+# Local credentials and private key material
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/

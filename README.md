@@ -1,128 +1,69 @@
-# 🎙️ VoxType
+# VoxType
 
-A fast, lightweight, **100% local** push-to-talk voice-to-text typing tool for **Linux**, **Windows**, and **macOS**.
+VoxType is a local voice-to-text typing application. The checked-in Python entry point and installed command still use the **WhisperFlow** name (`whisperflow.py`, `whisperflow`); configuration and service paths use `whisperflow` as well. This README uses VoxType as the repository/product name and WhisperFlow when referring to those existing commands and paths.
 
-Powered by [`faster-whisper`](https://github.com/SYSTRAN/faster-whisper) — hold down a key (default: **Right Alt**), speak, and release to type directly at your cursor in any app (browsers, Discord, VS Code, terminals, docs, etc.).
+Speech recognition runs through `faster-whisper` on the local machine. The selected model may need to be downloaded before first use; after it is available, transcription is performed locally. Microphone, input-monitoring, clipboard, and accessibility permissions depend on the operating system and desktop session.
 
----
+## Platform support
 
-## ✨ Features
+| Platform | Setup in this repository | Input and typing path | Notes |
+| --- | --- | --- | --- |
+| Linux | `install.sh` (written for Arch Linux) | `evdev`/`uinput` when available; fallback paths depend on the desktop | Requires audio/input system packages and appropriate device permissions. The installer currently installs a subset of `requirements.txt`. |
+| Windows | `install.ps1` | `pynput`, clipboard, and paste behavior | Run in a desktop session and grant any requested permissions. |
+| macOS | Manual Python environment setup | `pynput`, clipboard, and paste behavior | The repository has no dedicated macOS installer; permission and behavior coverage is not documented as tested. |
 
-- **Push-to-Talk (Hold-to-Talk)**: Hold **Right Alt** to speak, release to type.
-- **100% Local & Private**: Runs `faster-whisper` locally on your CPU (`int8` quantization) — no cloud APIs, no subscriptions.
-- **Voice Punctuation & Newlines**: Say *"comma"*, *"period"*, *"question mark"*, or *"new line"* and it formats automatically.
-- **Voice Clipboard & Quick Actions**: Say *"paste it"* to paste copied text, *"undo"* for `Ctrl+Z`, *"select all"* for `Ctrl+A`, *"copy that"* for `Ctrl+C`.
-- **Custom Snippets**: Define voice shortcuts in `config.json` (e.g., say *"my email"* $\rightarrow$ types your email).
-- **System Tray Icon**: Blue mic when ready, glowing red mic while recording.
+These paths are present in code and install scripts; they are not a claim of testing on every distribution or OS release. Wayland, X11, remote sessions, and application-specific input behavior can differ.
 
----
+## Linux installation (Arch Linux)
 
-## 🐧 Linux Setup (Arch, Ubuntu, Debian, Fedora)
+The checked-in `install.sh` is labeled for Arch Linux. Review it before running because it installs packages and configures a user service. The script lists PipeWire, `wl-clipboard`, `libnotify`, Python, and input permissions as relevant. Other Linux distributions may need equivalent packages and manual setup.
 
-### 1. Install System Dependencies
-- **Arch Linux**:
-  ```bash
-  sudo pacman -S python pipewire wl-clipboard libnotify
-  ```
-- **Ubuntu / Debian**:
-  ```bash
-  sudo apt install python3 python3-venv pipewire wl-clipboard libnotify-bin
-  ```
-- **Fedora**:
-  ```bash
-  sudo dnf install python3 pipewire wl-clipboard libnotify
-  ```
-
-### 2. Clone & Install
 ```bash
 git clone https://github.com/nikkkx/voxtype.git
 cd voxtype
+less install.sh
 ./install.sh
 ```
 
-### 3. Grant Input Permissions (Required once for global hotkey & typing)
-```bash
-sudo usermod -aG input $USER
-sudo setfacl -m u:$USER:rw /dev/input/event* /dev/uinput
-```
-*(To persist across reboots, add udev rules for `input` and `uinput`.)*
+After installation, the command is named `whisperflow`:
 
-### 4. Run
 ```bash
-whisperflow --daemon     # Run in background
-whisperflow --status     # Check status
-whisperflow --kill       # Stop
+whisperflow --test-mic
+whisperflow --status
 ```
 
----
+The installer also provides foreground/background and user-service options; see its output and `install.sh` for the exact commands. Avoid granting broad input-device access unless you understand the effect.
 
-## 🪟 Windows Setup (Windows 10 / 11)
+## Windows installation
 
-### 1. Prerequisites
-- Install **Python 3.10+** from [python.org](https://www.python.org/downloads/) (check **"Add Python to PATH"** during install).
+Use Python 3.10 or newer and PowerShell. Review `install.ps1` before running; it creates a virtual environment and installs Python packages.
 
-### 2. Clone & Install
-Open **PowerShell** and run:
 ```powershell
 git clone https://github.com/nikkkx/voxtype.git
 cd voxtype
+Get-Content .\install.ps1
 .\install.ps1
 ```
 
-### 3. Run
-```powershell
-& "$env:LOCALAPPDATA\whisperflow\venv\Scripts\python.exe" "$env:LOCALAPPDATA\whisperflow\whisperflow.py"
-```
-Hold **Right Alt** anywhere, speak, and release to type!
+The script prints the command for launching the installed `whisperflow.py`. Microphone and accessibility behavior depends on Windows settings and the active desktop session.
 
----
+## macOS manual setup
 
-## 🍎 macOS Setup
+The repository does not include a macOS installer. The application uses `sounddevice`, `pynput`, and clipboard support; install compatible system audio dependencies for your machine, then create an isolated environment and install the declared requirements:
 
-### 1. Prerequisites
-- Install **Python 3.10+** and **PortAudio** (for `sounddevice`):
-  ```bash
-  brew install python portaudio
-  ```
-
-### 2. Clone & Install
 ```bash
-git clone https://github.com/nikkkx/voxtype.git
-cd voxtype
-python3 -m venv venv
-source venv/bin/activate
-pip install -r requirements.txt
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python whisperflow.py
 ```
 
-### 3. Grant Permissions
-On first run, macOS will ask for **Microphone** and **Accessibility** permissions (needed to detect global keys and paste with `Cmd+V`). Allow both in **System Settings → Privacy & Security**.
+Grant microphone and accessibility permissions if macOS requests them. macOS behavior has not been verified by this README update.
 
-### 4. Run
-```bash
-python3 whisperflow.py
-```
+## Configuration
 
----
+The application reads its configuration from `~/.config/whisperflow/config.json`. Start with non-sensitive settings and check the defaults and supported options in `whisperflow.py`. Do not put private credentials or personal information in a shared example configuration.
 
-## ⚙️ Configuration
+## Dependencies and verification
 
-Settings are stored in `~/.config/whisperflow/config.json`:
-
-```json
-{
-  "key": "KEY_RIGHTALT",
-  "model": "base.en",
-  "device": "cpu",
-  "compute_type": "int8",
-  "language": "en",
-  "auto_submit": false,
-  "sound_feedback": true,
-  "notifications": true,
-  "voice_punctuation": true,
-  "tray_icon": true,
-  "snippets": {
-    "my email": "user@example.com",
-    "my github": "https://github.com/username"
-  }
-}
-```
+`requirements.txt` is the shared dependency list; `evdev` is limited to Linux with a platform marker. It currently uses open-ended version requirements rather than a lock file, so installs are not fully reproducible. Use a disposable virtual environment for setup. This repository does not currently include automated tests or a CI workflow; platform-specific smoke checks should be run on the target OS before relying on global input or microphone features.
