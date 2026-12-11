@@ -905,12 +905,13 @@ class TrayIconManager:
             print(f"[WARN] Tray icon could not be loaded: {e}")
             self.icon = None
 
-    def set_recording(self, recording: bool):
+    def set_state(self, state: str):
         if not self.enabled:
             return
         if self._sni_proc is not None and self._sni_proc.poll() is None:
             try:
-                self._sni_proc.stdin.write("rec\n" if recording else "idle\n")
+                cmd = state if state in ("idle", "rec", "busy") else "idle"
+                self._sni_proc.stdin.write(cmd + "\n")
                 self._sni_proc.stdin.flush()
             except Exception:
                 pass
@@ -918,10 +919,14 @@ class TrayIconManager:
         if self.icon is None:
             return
         try:
+            recording = state == "rec"
             self.icon.icon = self._create_icon_image(recording)
             self.icon.title = "WhisperFlow: 🔴 Recording..." if recording else "WhisperFlow: Ready"
         except Exception:
             pass
+
+    def set_recording(self, recording: bool):
+        self.set_state("rec" if recording else "idle")
 
     def stop(self):
         if self._sni_proc is not None:
@@ -1009,18 +1014,19 @@ class App:
                 return
             self.is_recording = False
 
-        self.tray.set_recording(False)
-
         if duration < self.min_hold_seconds:
+            self.tray.set_state("idle")
             self.recorder.cancel()
             return
 
         self.feedback.play_stop()
         audio = self.recorder.stop()
         if audio is None:
+            self.tray.set_state("idle")
             self.notifier.notify("WhisperFlow", "❌ Audio too short", icon="dialog-warning", timeout=1200)
             return
 
+        self.tray.set_state("busy")
         rms = float(np.sqrt(np.mean(audio**2)))
         print(f"[*] Transcribing {len(audio)/16000:.1f}s of audio (RMS: {rms:.3f})...")
         t0 = time.time()
@@ -1056,6 +1062,8 @@ class App:
         except Exception as e:
             print(f"[ERROR] Transcription/paste failed: {e}")
             self.notifier.notify("WhisperFlow", f"❌ Error: {e}", icon="dialog-error", timeout=2000)
+        finally:
+            self.tray.set_state("idle")
 
     def on_cancel(self):
         with self._lock:
