@@ -61,7 +61,8 @@ echo -e "    [✓] Python packages installed successfully"
 # 4. Copy files
 echo -e "\n[*] Copying application files..."
 cp "$SCRIPT_DIR/whisperflow.py" "$APP_DIR/whisperflow.py"
-chmod +x "$APP_DIR/whisperflow.py"
+cp "$SCRIPT_DIR/tray_sni.py" "$APP_DIR/tray_sni.py"
+chmod +x "$APP_DIR/whisperflow.py" "$APP_DIR/tray_sni.py"
 
 if [ ! -f "$CONFIG_DIR/config.json" ]; then
     cp "$SCRIPT_DIR/config.default.json" "$CONFIG_DIR/config.json"

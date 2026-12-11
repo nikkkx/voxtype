@@ -343,7 +343,7 @@ class TextTyper:
         try:
             self.ui = evdev.UInput({
                 ecodes.EV_KEY: [
-                    ecodes.KEY_LEFTCTRL,
+                    ecodes.KEY_RIGHTCTRL,
                     ecodes.KEY_LEFTSHIFT,
                     ecodes.KEY_LEFTALT,
                     ecodes.KEY_RIGHTALT,
@@ -374,7 +374,7 @@ class TextTyper:
                 "copy": ecodes.KEY_C,
             }
             if action in key_map:
-                self.emit_combo(ecodes.KEY_LEFTCTRL, key_map[action])
+                self.emit_combo(ecodes.KEY_RIGHTCTRL, key_map[action])
         elif self.kbd:
             mod = pynput_keyboard.Key.cmd if IS_MAC else pynput_keyboard.Key.ctrl
             char_map = {"select_all": "a", "undo": "z", "copy": "c"}
@@ -430,12 +430,12 @@ class TextTyper:
                 self.ui.syn()
                 time.sleep(0.01)
 
-                self.ui.write(ecodes.EV_KEY, ecodes.KEY_LEFTCTRL, 1)
+                self.ui.write(ecodes.EV_KEY, ecodes.KEY_RIGHTCTRL, 1)
                 self.ui.write(ecodes.EV_KEY, ecodes.KEY_V, 1)
                 self.ui.syn()
                 time.sleep(0.03)
                 self.ui.write(ecodes.EV_KEY, ecodes.KEY_V, 0)
-                self.ui.write(ecodes.EV_KEY, ecodes.KEY_LEFTCTRL, 0)
+                self.ui.write(ecodes.EV_KEY, ecodes.KEY_RIGHTCTRL, 0)
                 self.ui.syn()
 
                 if auto_submit:
@@ -478,14 +478,98 @@ class TextTyper:
                 pass
 
 
+_DEVA_CONSONANTS = {
+    "क": "k", "ख": "kh", "ग": "g", "घ": "gh", "ङ": "ng",
+    "च": "ch", "छ": "chh", "ज": "j", "झ": "jh", "ञ": "ny",
+    "ट": "t", "ठ": "th", "ड": "d", "ढ": "dh", "ण": "n",
+    "त": "t", "थ": "th", "द": "d", "ध": "dh", "न": "n",
+    "प": "p", "फ": "ph", "ब": "b", "भ": "bh", "म": "m",
+    "य": "y", "र": "r", "ल": "l", "व": "v", "श": "sh",
+    "ष": "sh", "स": "s", "ह": "h", "ळ": "l",
+    "क़": "q", "ख़": "kh", "ग़": "gh", "ज़": "z", "ड़": "r", "ढ़": "rh", "फ़": "f",
+}
+_DEVA_VOWELS = {
+    "अ": "a", "आ": "aa", "इ": "i", "ई": "ee", "उ": "u", "ऊ": "oo",
+    "ऋ": "ri", "ए": "e", "ऐ": "ai", "ओ": "o", "औ": "au", "ऑ": "o",
+}
+_DEVA_MATRAS = {
+    "ा": "aa", "ि": "i", "ी": "ee", "ु": "u", "ू": "oo",
+    "ृ": "ri", "े": "e", "ै": "ai", "ो": "o", "ौ": "au", "ॉ": "o",
+}
+_DEVA_NASAL = {"ं": "n", "ँ": "n", "ः": "h"}
+_DEVA_DIGITS = {"०": "0", "१": "1", "२": "2", "३": "3", "४": "4", "५": "5", "६": "6", "७": "7", "८": "8", "९": "9"}
+_HALANT = "्"
+_NUKTA = "़"
+
+
+def _devanagari_to_roman(text: str) -> str:
+    """Convert any Devanagari script tokens in text to readable Roman Hinglish."""
+    if not any("\u0900" <= ch <= "\u097f" for ch in text):
+        return text
+    out = []
+    i = 0
+    n = len(text)
+    while i < n:
+        ch = text[i]
+        # Handle nukta consonant pairs (e.g. ज + ़ -> ज़)
+        if i + 1 < n and text[i + 1] == _NUKTA and (ch + _NUKTA) in _DEVA_CONSONANTS:
+            cons = _DEVA_CONSONANTS[ch + _NUKTA]
+            i += 2
+        elif ch in _DEVA_CONSONANTS:
+            cons = _DEVA_CONSONANTS[ch]
+            i += 1
+        else:
+            cons = None
+
+        if cons is not None:
+            out.append(cons)
+            if i < n and text[i] == _HALANT:
+                i += 1
+            elif i < n and text[i] in _DEVA_MATRAS:
+                out.append(_DEVA_MATRAS[text[i]])
+                i += 1
+            else:
+                # Inherent 'a' unless at end of word or before punctuation/space
+                if i < n and ("\u0900" <= text[i] <= "\u097f") and text[i] not in ("।", "॥"):
+                    out.append("a")
+            continue
+
+        if ch in _DEVA_VOWELS:
+            out.append(_DEVA_VOWELS[ch])
+        elif ch in _DEVA_NASAL:
+            out.append(_DEVA_NASAL[ch])
+        elif ch in _DEVA_DIGITS:
+            out.append(_DEVA_DIGITS[ch])
+        elif ch == "।":
+            out.append(".")
+        elif ch == "॥":
+            out.append(".")
+        elif ch == _HALANT or ch == _NUKTA:
+            pass
+        else:
+            out.append(ch)
+        i += 1
+    return "".join(out)
+
+
 class Transcriber:
     """Wrapper around faster-whisper WhisperModel."""
-    def __init__(self, model_name: str = "base.en", device: str = "cpu", compute_type: str = "int8", language: Optional[str] = "en"):
+    def __init__(
+        self,
+        model_name: str = "base.en",
+        device: str = "cpu",
+        compute_type: str = "int8",
+        language: Optional[str] = "en",
+        initial_prompt: Optional[str] = None,
+        romanize_hindi: bool = False,
+    ):
         ensure_imports()
         print(f"[*] Initializing faster-whisper model '{model_name}' on {device} ({compute_type})...")
         t0 = time.time()
         self.model = WhisperModel(model_name, device=device, compute_type=compute_type)
         self.language = language if language != "auto" else None
+        self.initial_prompt = initial_prompt
+        self.romanize_hindi = romanize_hindi
         print(f"[✓] Model ready in {time.time()-t0:.2f}s")
 
     def transcribe(self, audio: np.ndarray) -> str:
@@ -499,6 +583,7 @@ class Transcriber:
             audio,
             beam_size=1,
             language=self.language,
+            initial_prompt=self.initial_prompt,
             vad_filter=True,
             vad_parameters=dict(min_silence_duration_ms=300)
         )
@@ -511,10 +596,14 @@ class Transcriber:
                 audio,
                 beam_size=1,
                 language=self.language,
+                initial_prompt=self.initial_prompt,
                 vad_filter=False
             )
             parts = [seg.text for seg in segments]
             text = " ".join(parts).strip()
+
+        if text and self.romanize_hindi:
+            text = _devanagari_to_roman(text)
 
         if text:
             text = text[0].upper() + text[1:]
@@ -757,30 +846,38 @@ class TrayIconManager:
         self.enabled = enabled
         self.icon = None
         self._thread = None
+        self._sni_proc = None
         if self.enabled:
             self._start()
 
     def _create_icon_image(self, recording: bool = False):
         try:
             from PIL import Image, ImageDraw
-            img = Image.new('RGBA', (64, 64), (0, 0, 0, 0))
+            img = Image.new('RGBA', (88, 88), (0, 0, 0, 0))
             d = ImageDraw.Draw(img)
-            
-            color = (245, 50, 50, 255) if recording else (70, 160, 245, 255)
-            base_color = (255, 255, 255, 255)
-            
-            if recording:
-                d.ellipse((3, 3, 61, 61), fill=(255, 30, 30, 70), outline=(255, 60, 60, 255), width=2)
-            
-            d.rounded_rectangle((24, 14, 40, 36), radius=8, fill=color)
-            d.arc((18, 24, 46, 42), start=0, end=180, fill=base_color, width=3)
-            d.line((32, 42, 32, 50), fill=base_color, width=3)
-            d.line((22, 50, 42, 50), fill=base_color, width=3)
-            return img
+            mic_color = (245, 65, 65, 255) if recording else (225, 230, 235, 255)
+            d.rounded_rectangle((33, 18, 55, 50), radius=11, fill=mic_color)
+            return img.resize((22, 22), Image.LANCZOS)
         except Exception:
             return None
 
     def _start(self):
+        # Prefer native KDE StatusNotifierItem via system python3 (avoids oversized XEmbed square)
+        sni_script = Path(__file__).resolve().parent / "tray_sni.py"
+        if IS_LINUX and sni_script.exists() and Path("/usr/bin/python3").exists():
+            try:
+                self._sni_proc = subprocess.Popen(
+                    ["/usr/bin/python3", str(sni_script), str(os.getpid())],
+                    stdin=subprocess.PIPE,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    text=True,
+                )
+                return
+            except Exception as e:
+                print(f"[WARN] Native SNI tray icon failed, falling back to pystray: {e}")
+                self._sni_proc = None
+
         try:
             import pystray
             img = self._create_icon_image(False)
@@ -809,7 +906,16 @@ class TrayIconManager:
             self.icon = None
 
     def set_recording(self, recording: bool):
-        if not self.enabled or self.icon is None:
+        if not self.enabled:
+            return
+        if self._sni_proc is not None and self._sni_proc.poll() is None:
+            try:
+                self._sni_proc.stdin.write("rec\n" if recording else "idle\n")
+                self._sni_proc.stdin.flush()
+            except Exception:
+                pass
+            return
+        if self.icon is None:
             return
         try:
             self.icon.icon = self._create_icon_image(recording)
@@ -818,6 +924,18 @@ class TrayIconManager:
             pass
 
     def stop(self):
+        if self._sni_proc is not None:
+            try:
+                if self._sni_proc.poll() is None:
+                    self._sni_proc.stdin.write("quit\n")
+                    self._sni_proc.stdin.flush()
+                    self._sni_proc.wait(timeout=1)
+            except Exception:
+                try:
+                    self._sni_proc.terminate()
+                except Exception:
+                    pass
+            self._sni_proc = None
         if self.icon:
             try:
                 self.icon.stop()
@@ -840,7 +958,9 @@ class App:
             model_name=config.get("model", "base.en"),
             device=config.get("device", "cpu"),
             compute_type=config.get("compute_type", "int8"),
-            language=config.get("language", "en")
+            language=config.get("language", "en"),
+            initial_prompt=config.get("initial_prompt"),
+            romanize_hindi=config.get("romanize_hindi", False),
         )
         self.formatter = TextFormatter(
             voice_punctuation=config.get("voice_punctuation", True),
@@ -984,8 +1104,17 @@ class App:
         t.start()
 
     def run(self):
-        self.start_socket_server()
+        import fcntl
         CACHE_DIR.mkdir(parents=True, exist_ok=True)
+        lock_file = CACHE_DIR / "whisperflow.lock"
+        self._lock_fp = open(lock_file, "w")
+        try:
+            fcntl.flock(self._lock_fp, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print("[!] Another WhisperFlow instance is already running. Exiting.")
+            sys.exit(0)
+
+        self.start_socket_server()
         PID_FILE.write_text(str(os.getpid()))
 
         can_monitor = self.monitor.init_devices()
@@ -1112,7 +1241,9 @@ def test_microphone():
         model_name=config.get("model", "base.en"),
         device=config.get("device", "cpu"),
         compute_type=config.get("compute_type", "int8"),
-        language=config.get("language", "en")
+        language=config.get("language", "en"),
+        initial_prompt=config.get("initial_prompt"),
+        romanize_hindi=config.get("romanize_hindi", False),
     )
 
     print("\n" + "=" * 60)
